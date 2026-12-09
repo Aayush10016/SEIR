@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 import sys
+import threading
+from contextlib import contextmanager
 
 from tree_sitter import Node
 
@@ -453,6 +455,19 @@ class JavaFileAnalyzer:
         self._ref(_text(node.child_by_field_name("name")), m.ANNOTATION, node)
         self._walk(node.child_by_field_name("arguments"))
 
+    def _on_binary_expression(self, node: Node) -> None:
+        # `a + b + c + ...` parses as a left-deep tree; walk the spine with a loop so that
+        # thousands of chained operands do not need thousands of stack frames.
+        rights: list[Node | None] = []
+        while node.type == "binary_expression":
+            rights.append(node.child_by_field_name("right"))
+            node = node.child_by_field_name("left")
+            if node is None:
+                break
+        self._walk(node)
+        for right in reversed(rights):
+            self._walk(right)
+
     # Any type name not consumed by a more specific handler (casts, generics, X.class, bounds ...)
     def _on_type_identifier(self, node: Node) -> None:
         self._use_types(node, m.TYPE_REFERENCE)
@@ -463,20 +478,40 @@ class JavaFileAnalyzer:
         pass  # only appears in package/import names and annotation names
 
 
-# The walker recurses once per syntax-tree level, and long expression chains (e.g. generated
-# string concatenations) nest thousands of levels deep.
+# The walker recurses once per syntax-tree level. The commonest very deep shape, long binary
+# chains (`"a" + "b" + ...` in generated code), is walked iteratively by `_on_binary_expression`.
+# For any other deep nesting the recursion limit is raised while files are analysed. The limit is
+# interpreter-wide, so concurrent analyses share one raise: the first to start raises it and the
+# last to finish restores it, and no thread can lower it under another that is still running.
 _RECURSION_LIMIT = 50_000
+_limit_lock = threading.Lock()
+_limit_users = 0
+_saved_limit = 0
+
+
+@contextmanager
+def _raised_recursion_limit():
+    global _limit_users, _saved_limit
+    with _limit_lock:
+        if _limit_users == 0:
+            _saved_limit = sys.getrecursionlimit()
+            sys.setrecursionlimit(max(_saved_limit, _RECURSION_LIMIT))
+        _limit_users += 1
+    try:
+        yield
+    finally:
+        with _limit_lock:
+            _limit_users -= 1
+            if _limit_users == 0:
+                sys.setrecursionlimit(_saved_limit)
 
 
 def analyze_file(parsed: ParsedFile) -> FileFacts:
     analyzer = JavaFileAnalyzer(parsed)
-    previous = sys.getrecursionlimit()
-    sys.setrecursionlimit(max(previous, _RECURSION_LIMIT))
-    try:
-        return analyzer.analyze()
-    except RecursionError:
-        # Keep what was collected and report the file alongside unparseable ones.
-        analyzer.facts.has_syntax_errors = True
-        return analyzer.facts
-    finally:
-        sys.setrecursionlimit(previous)
+    with _raised_recursion_limit():
+        try:
+            return analyzer.analyze()
+        except RecursionError:
+            # Keep what was collected, but report the file as only partially analysed.
+            analyzer.facts.analysis_error = "nesting too deep to analyse completely; facts are partial"
+            return analyzer.facts

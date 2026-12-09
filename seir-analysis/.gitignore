@@ -20,3 +20,6 @@ Thumbs.db
 
 # generated analysis output (see README "graph --format json -o graph.json")
 /graph.json
+
+# local work log
+WORKLOG.md

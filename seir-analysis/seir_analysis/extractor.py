@@ -22,6 +22,10 @@ class ExtractionResult:
     relationships: list[Relationship]
     external_references: dict[str, set[str]] = field(default_factory=dict)   # type FQN -> external names
     unresolved: dict[str, int] = field(default_factory=dict)                 # name -> occurrences
+    # FQN declared more than once -> the file of each declaration, in analysis order (a file repeats when
+    # same-named local classes share the `Outer.Local` name). The first declaration is the one analysed;
+    # references inside the others are still attributed to that FQN.
+    duplicate_components: dict[str, list[str]] = field(default_factory=dict)
 
 
 class _FileScope:
@@ -96,9 +100,12 @@ def _static_import_target(path: str, wildcard: bool, known: dict[str, TypeDecl])
 
 def extract_dependencies(files: list[FileFacts]) -> ExtractionResult:
     known: dict[str, TypeDecl] = {}
+    declared_in: dict[str, list[str]] = defaultdict(list)
     for facts in files:
         for decl in facts.types:
             known.setdefault(decl.fqn, decl)
+            declared_in[decl.fqn].append(decl.file)
+    duplicates = {fqn: files_ for fqn, files_ in sorted(declared_in.items()) if len(files_) > 1}
 
     relationships: set[Relationship] = set()
     externals: dict[str, set[str]] = defaultdict(set)
@@ -140,4 +147,5 @@ def extract_dependencies(files: list[FileFacts]) -> ExtractionResult:
 
     ordered = sorted(relationships, key=lambda r: (r.source, r.target, r.file, r.line, r.kind, r.detail or ""))
     return ExtractionResult(types=known, relationships=ordered,
-                            external_references=dict(externals), unresolved=dict(unresolved))
+                            external_references=dict(externals), unresolved=dict(unresolved),
+                            duplicate_components=duplicates)
