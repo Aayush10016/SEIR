@@ -90,7 +90,8 @@ class FileFacts:
     imports: list[ImportDecl] = field(default_factory=list)
     types: list[TypeDecl] = field(default_factory=list)
     references: list[SymbolReference] = field(default_factory=list)
-    has_syntax_errors: bool = False
+    has_syntax_errors: bool = False      # tree-sitter found ERROR/MISSING nodes; facts may be incomplete
+    analysis_error: str | None = None    # the analyzer itself gave up part-way; facts are partial
 
 
 @dataclass(frozen=True)

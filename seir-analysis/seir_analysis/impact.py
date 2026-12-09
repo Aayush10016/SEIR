@@ -41,6 +41,15 @@ class ImpactReport:
     annotations: list[str] = field(default_factory=list)
     metrics: dict[str, float] = field(default_factory=dict)
     subgraph: dict = field(default_factory=dict)
+    # Repository-wide data-quality information (set by SoftwareAnalysis.impact). It describes the
+    # whole analysed repository, not the selected component, and is kept out of `metrics`.
+    files_with_syntax_errors: list[str] = field(default_factory=list)
+    analysis_failures: list[dict] = field(default_factory=list)
+    duplicate_components: dict[str, list[str]] = field(default_factory=dict)
+
+    @property
+    def partial_analysis(self) -> bool:
+        return bool(self.files_with_syntax_errors or self.analysis_failures or self.duplicate_components)
 
     @property
     def affected_components(self) -> list[str]:
@@ -75,6 +84,11 @@ class ImpactReport:
             "affected_packages": self.affected_packages,
             "max_depth_limit": self.max_depth_limit,
             "metrics": self.metrics,
+            "partial_analysis": self.partial_analysis,
+            "files_with_syntax_errors": self.files_with_syntax_errors,
+            "analysis_failures": self.analysis_failures,
+            "analysis_failure_count": len(self.analysis_failures),
+            "duplicate_components": self.duplicate_components,
         }
         if include_subgraph:
             data["subgraph"] = self.subgraph
@@ -86,6 +100,8 @@ class ImpactEngine:
         self.graph = graph
 
     def analyze(self, component: str, max_depth: int | None = None) -> ImpactReport:
+        if max_depth is not None and (isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 1):
+            raise ValueError(f"max_depth must be a positive integer or None, got {max_depth!r}")
         g = self.graph.g
         target = self.graph.resolve(component)
 

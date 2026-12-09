@@ -11,16 +11,42 @@ from .graph import AmbiguousComponentError, ComponentNotFoundError
 from .pipeline import analyze_repository
 
 
+class _OutputError(Exception):
+    pass
+
+
 def _emit(text: str, out: str | None) -> None:
     if out:
-        Path(out).write_text(text + "\n", encoding="utf-8")
+        try:
+            Path(out).write_text(text + "\n", encoding="utf-8")
+        except OSError as exc:
+            raise _OutputError(f"cannot write output file '{out}': {exc.strerror or exc}") from exc
         print(f"Wrote {out}", file=sys.stderr)
     else:
         print(text)
 
 
-def _cmd_scan(args) -> int:
+def _analyze(args):
     analysis = analyze_repository(args.repo, include_tests=args.include_tests)
+    if analysis.partial_analysis:
+        print(f"warning: partial analysis: {len(analysis.files_with_syntax_errors)} file(s) with syntax errors, "
+              f"{len(analysis.analysis_failures)} analysis failure(s), "
+              f"{len(analysis.duplicate_components)} duplicate component(s)", file=sys.stderr)
+    return analysis
+
+
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be a positive integer, got '{value}'")
+    return number
+
+
+def _cmd_scan(args) -> int:
+    analysis = _analyze(args)
     data = analysis.summary(top=args.top)
     if args.graph:
         data["graph"] = analysis.graph.to_dict()
@@ -29,7 +55,7 @@ def _cmd_scan(args) -> int:
 
 
 def _cmd_impact(args) -> int:
-    analysis = analyze_repository(args.repo, include_tests=args.include_tests)
+    analysis = _analyze(args)
     try:
         report = analysis.impact(args.component, max_depth=args.max_depth)
     except (ComponentNotFoundError, AmbiguousComponentError) as exc:
@@ -44,7 +70,7 @@ def _cmd_impact(args) -> int:
 
 
 def _cmd_list(args) -> int:
-    analysis = analyze_repository(args.repo, include_tests=args.include_tests)
+    analysis = _analyze(args)
     rows = sorted(analysis.graph.component_metrics(), key=lambda r: (-r["transitive_dependents"], r["component"]))
     if args.format == "json":
         _emit(json.dumps(rows, indent=2), args.out)
@@ -59,7 +85,7 @@ def _cmd_list(args) -> int:
 
 
 def _cmd_graph(args) -> int:
-    analysis = analyze_repository(args.repo, include_tests=args.include_tests)
+    analysis = _analyze(args)
     graph = analysis.graph
     text = {"json": lambda: json.dumps(graph.to_dict(), indent=2),
             "mermaid": graph.to_mermaid, "dot": graph.to_dot}[args.format]()
@@ -86,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("impact", help="blast radius of changing/removing a component")
     common(p)
     p.add_argument("component", help="FQN, simple class name, or .java file path")
-    p.add_argument("--max-depth", type=int, help="stop propagating after this many hops")
+    p.add_argument("--max-depth", type=_positive_int, help="stop propagating after this many hops")
     p.add_argument("--format", choices=["json", "mermaid"], default="json")
     p.add_argument("--no-subgraph", action="store_true", help="omit the subgraph from JSON output")
     p.set_defaults(func=_cmd_impact)
@@ -107,6 +133,6 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except NotADirectoryError as exc:
+    except (NotADirectoryError, _OutputError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

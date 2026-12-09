@@ -5,7 +5,11 @@ Static analysis of a Java repository that answers:
 
 It parses the source, extracts dependencies between classes, builds a dependency graph,
 and computes the *blast radius* of a change. Its JSON output is the structural evidence
-used by SEIR's risk model, AI explanation, backend, and frontend.
+used by SEIR's risk model, AI explanation, backend, and frontend. It reports structure only:
+it does not score risk, and it does not observe runtime behaviour.
+
+**Teammates integrating with this module: read [docs/INTEGRATION.md](docs/INTEGRATION.md)**
+(full output schema, the 17 numeric features, error contract, backend / ML / evidence-AI / frontend examples).
 
 ```
 Repository ─► Repository Parser ─► AST Analyzer ─► Dependency Extractor ─► Graph Builder ─► Impact Engine ─► JSON
@@ -26,8 +30,10 @@ All commands below are run from this `seir-analysis/` folder.
 
 ```bash
 cd seir-analysis
-pip install -r requirements.txt      # tree-sitter, tree-sitter-java, networkx, pytest
-python -m pytest                     # 31 tests (Python 3.11+)
+python -m venv .venv                 # Python 3.11+
+.venv\Scripts\activate               # Windows (Linux/macOS: source .venv/bin/activate)
+pip install -e ".[dev]"              # or: pip install -r requirements.txt
+python -m pytest                     # 65 tests
 ```
 
 ## Usage
@@ -51,6 +57,9 @@ python -m seir_analysis graph samples/shop --format json -o graph.json
 ```
 
 Common flags: `--include-tests` (analyse test sources too), `-o FILE` (write to file).
+`--max-depth` must be a positive integer. Input errors (missing repository, unknown or ambiguous component,
+invalid `--max-depth`, unwritable `-o` path) print `error: ...` and exit with code 2.
+If any file could not be analysed cleanly, a `warning: partial analysis: ...` line goes to stderr.
 
 ### Python (for the backend)
 
@@ -58,7 +67,8 @@ Common flags: `--include-tests` (analyse test sources too), `-o FILE` (write to 
 from seir_analysis import analyze_repository
 
 analysis = analyze_repository("path/to/repo")       # parse + build graph once, reuse for many queries
-report = analysis.impact("PaymentService")          # raises ComponentNotFoundError / AmbiguousComponentError
+report = analysis.impact("PaymentService")          # raises ComponentNotFoundError / AmbiguousComponentError;
+                                                    # max_depth=0 or negative raises ValueError
 payload = report.to_dict()                          # JSON-serialisable
 features = report.metrics                           # flat numeric features for the risk model
 graph_json = analysis.graph.to_dict()               # whole graph: {"nodes": [...], "edges": [...]}
@@ -114,26 +124,48 @@ Example: removing `LegacyPaymentService` in `samples/shop` (trimmed):
 | `affected_files` / `affected_packages` | Files and packages containing affected components |
 | `metrics` | Flat numeric features for the risk model (all ints/floats) |
 | `subgraph` | Nodes and edges of the target and its affected components, ready for visualisation |
+| `name` / `kind` / `file` / `annotations` | The selected component's simple name, kind (`class`, `interface`, `enum`, `record`, `annotation`), file and annotations |
+| `max_depth_limit` | The `max_depth` used (`null` = unlimited) |
+| `partial_analysis` | **Repository-wide**: `true` if any file had syntax errors, failed analysis, or declared a duplicate class. It does not mean the selected component is affected |
+| `files_with_syntax_errors` / `analysis_failures` / `analysis_failure_count` / `duplicate_components` | The details behind `partial_analysis` |
+
+`dependents_by_depth` keys are strings in JSON (`"1"`, `"2"`, ...). Component lookup accepts an FQN, a
+nested name (`Order.Status`), a `.java` path, or a simple name (matched case-insensitively). Ambiguous
+names raise an error instead of guessing. Every field, type and edge case is documented in
+[docs/INTEGRATION.md](docs/INTEGRATION.md).
 
 Relationship kinds: `extends`, `implements`, `field`, `parameter`, `return_type`, `local_variable`,
 `instantiation`, `method_call`, `static_call`, `static_reference`, `annotation`, `type_reference`
 (generics, casts, `instanceof`, `throws`/`catch`, `X.class`), `import`, `enclosed_by` (nested class → outer class).
+An import of a repository class counts as a (weak) dependency even if the class is otherwise unused,
+because removing the class would break compilation.
 
 ## How it feeds the other SEIR modules
 
 | Consumer | Uses |
 |---|---|
-| AI/ML risk model | `metrics` |
+| AI/ML risk model | `metrics` (17 structural features, defined in [docs/INTEGRATION.md](docs/INTEGRATION.md#3-numeric-features-for-the-risk-model-metrics)) |
 | AI evidence / explanation | `impact_paths`, `call_sites`, `relationship_breakdown`, `annotations` |
 | Backend | `analyze_repository()` once per repo/commit, then `impact()` per request; everything is JSON-serialisable |
-| Frontend | `subgraph` (impact view) or `graph.to_dict()` (whole repo) |
+| Frontend | `subgraph` (impact view) or `graph.to_dict()` (whole repo); `partial_analysis` for a warning banner |
+
+## Robustness
+
+- An unreadable file, a file with syntax errors, or a file nested too deeply to analyse never stops the
+  analysis. Each is reported in `files_with_syntax_errors` / `analysis_failures`, never hidden.
+- Long `a + b + c ...` chains (tested with 120,000 operands) are walked without recursion. For other very deep
+  nesting, the interpreter's recursion limit is raised during analysis and restored afterwards, safely
+  when several analyses run in parallel threads.
+- A class declared twice with the same FQN (in two files, or as same-named local classes in one file) is
+  analysed once and reported in `duplicate_components`.
 
 ## Validation
 
 - `samples/shop` is a small Spring-style app built to exercise every feature. It includes an interface with two implementations, records, `var`, static calls, nested types, a dependency cycle, an unreferenced class and a test file.
 - Smoke-tested on real projects:
-  - **spring-petclinic**: 25 files, 0 parse errors.
-  - **apache/commons-lang**: 246 files, 377 types, 2,910 relationships, 0 parse errors, about 0.75 s warm.
+  - **spring-petclinic** (commit 1a87d29): 25 files, 25 types, 178 relationships, 0 parse errors.
+  - **apache/commons-lang** (commit 30975d5): 248 files, 387 types, 3,024 relationships, 0 parse errors, about 0.4 s warm.
+    With `--include-tests`: 645 files; one fuzz-test file containing a binary string literal is flagged as a syntax error.
 
 ## Known limitations
 
@@ -145,4 +177,7 @@ Static analysis without a compiler means:
   - Covered: fields, `this.field`, parameters, locals, `var x = new T()`, casts, `new T().m()`.
   - Not covered: chained calls (`a.getB().c()`), inherited fields, and lambda parameters without declared types. A class still shows up as a dependent through its field/parameter/import edges, but the specific call site may be missing.
 - **Names only resolve against the analysed repository.** Classes in other modules or repositories show up as external references.
+- **Polymorphic dependents follow direct supertypes only**, not the whole interface hierarchy.
+- **Pattern variables** (`case Circle c ->`) and **type variables** named like repository classes (`T`) can miss or misattribute call sites.
+- **Local classes** inside methods are named as if nested (`Outer.Local`).
 - **Java only.**

@@ -57,6 +57,8 @@ def find_java_files(root: Path, include_tests: bool = False) -> list[Path]:
 class RepositoryParser:
     def __init__(self) -> None:
         self._parser = Parser(JAVA_LANGUAGE)
+        # Files the last `parse_repository` call could not read: [{"file": rel_path, "reason": str}].
+        self.failures: list[dict[str, str]] = []
 
     def parse_source(self, source: bytes, rel_path: str = "<memory>.java") -> ParsedFile:
         return ParsedFile(
@@ -76,4 +78,13 @@ class RepositoryParser:
         root = Path(root).resolve()
         if not root.is_dir():
             raise NotADirectoryError(f"Repository path does not exist or is not a directory: {root}")
-        return [self.parse_file(p, root) for p in find_java_files(root, include_tests)]
+        self.failures = []
+        parsed: list[ParsedFile] = []
+        for path in find_java_files(root, include_tests):
+            try:
+                parsed.append(self.parse_file(path, root))
+            except OSError as exc:
+                # One unreadable file must not abort the analysis, but it must not vanish silently either.
+                self.failures.append({"file": path.relative_to(root).as_posix(),
+                                      "reason": f"unreadable: {exc.strerror or exc}"})
+        return parsed
