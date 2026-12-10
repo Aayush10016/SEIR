@@ -57,6 +57,7 @@ export const mockRepository: Repository = {
   name: 'ShopApp',
   url: 'https://github.com/shopapp-demo/shopapp',
   branch: 'main',
+  branches: ['main', 'develop', 'release/2.4'],
   lastAnalyzedAt: minutesAgo(2),
   commitCount: 214,
   contributorCount: 6,

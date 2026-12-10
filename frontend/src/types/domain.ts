@@ -17,6 +17,7 @@ export interface Repository {
   name: string
   url: string
   branch: string
+  branches: string[]
   lastAnalyzedAt: string // ISO 8601
   commitCount: number
   contributorCount: number
@@ -111,6 +112,20 @@ export interface ImpactAnalysis {
   affected: AffectedComponent[]
 }
 
+export interface AnalysisOptions {
+  /** Always true: dependency extraction and the graph depend on it. */
+  staticAnalysis: boolean
+  gitHistory: boolean
+  configuration: boolean
+  runtime: boolean
+}
+
+export interface AnalysisRequest {
+  repositoryUrl: string
+  branch: string
+  options: AnalysisOptions
+}
+
 export type AnalysisStageStatus =
   | 'COMPLETED'
   | 'RUNNING'
@@ -118,6 +133,7 @@ export type AnalysisStageStatus =
   | 'UNAVAILABLE'
   | 'NOT_CONFIGURED'
   | 'FAILED'
+  | 'SKIPPED' // not run because an earlier stage failed
 
 export interface AnalysisStage {
   key: string
@@ -126,11 +142,15 @@ export interface AnalysisStage {
   detail?: string
 }
 
+export type AnalysisState = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+
 export interface AnalysisStatus {
   id: string
   repositoryId: string
-  state: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+  request: AnalysisRequest
+  state: AnalysisState
   startedAt: string // ISO 8601
-  completedAt?: string // ISO 8601
+  completedAt?: string // ISO 8601, set once COMPLETED or FAILED
   stages: AnalysisStage[]
+  failureReason?: string
 }
