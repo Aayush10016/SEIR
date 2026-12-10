@@ -1,4 +1,4 @@
-import type { ChangeType, Repository, RiskAssessment, RiskLevel } from './domain'
+import type { AnalysisStatus, ChangeType, Repository, RiskAssessment, RiskLevel } from './domain'
 
 export type RiskDistribution = Record<RiskLevel, number>
 
@@ -27,4 +27,11 @@ export interface DashboardModel {
   health: RepositoryHealthMetrics
   riskDistribution: RiskDistribution
   recentAssessments: RecentAssessmentRow[]
+}
+
+export interface AnalysisPageModel {
+  repository: Repository
+  /** Null when the repository has never been analyzed. */
+  analysis: AnalysisStatus | null
+  health: RepositoryHealthMetrics
 }

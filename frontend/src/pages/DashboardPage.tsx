@@ -1,7 +1,7 @@
 import { ErrorState } from '@/components/ui/ErrorState'
 import { ButtonLink } from '@/components/ui/Button'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { DashboardSkeleton } from '@/features/repository-analysis/DashboardSkeleton'
+import { PageSkeleton } from '@/components/ui/PageSkeleton'
 import { RepositoryHealth } from '@/features/repository-analysis/RepositoryHealth'
 import { useDashboardData } from '@/features/repository-analysis/useDashboardData'
 import { EvidenceCoverage } from '@/features/evidence/EvidenceCoverage'
@@ -12,7 +12,7 @@ import { formatRelativeTime } from '@/lib/format'
 export function DashboardPage() {
   const { data, isPending, error, refetch } = useDashboardData()
 
-  if (isPending) return <DashboardSkeleton />
+  if (isPending) return <PageSkeleton />
   if (error || !data) {
     return (
       <ErrorState
