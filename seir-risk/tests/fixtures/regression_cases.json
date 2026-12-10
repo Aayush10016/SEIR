@@ -1,0 +1,93 @@
+{
+  "note": "Regression inputs. 'synthetic' rows are made up for testing, not observations. Expected classes are pinned per model_version; a retrained model needs new pins.",
+  "cases": [
+    {
+      "name": "real: commons-lang Validate, MODIFY",
+      "synthetic": false,
+      "repo_id": "apache/commons-lang",
+      "component_id": "org.apache.commons.lang3.Validate",
+      "action": "MODIFY",
+      "features": {
+        "git_recent_commit_count": 1,
+        "git_historical_commit_count": 108,
+        "git_days_since_last_change": 79,
+        "git_unique_contributors": 22,
+        "git_lines_added": 5138,
+        "git_lines_deleted": 3858,
+        "git_total_churn": 8996,
+        "git_churn_ratio": 0.0001,
+        "git_co_change_count": 45,
+        "config_config_reference_count": 0
+      },
+      "expected": {
+        "xgb-risk@0.2.0": "LOW"
+      }
+    },
+    {
+      "name": "real inputs, DELETE instead",
+      "synthetic": false,
+      "repo_id": "apache/commons-lang",
+      "component_id": "org.apache.commons.lang3.Validate",
+      "action": "DELETE",
+      "features": {
+        "git_recent_commit_count": 1,
+        "git_historical_commit_count": 108,
+        "git_days_since_last_change": 79,
+        "git_unique_contributors": 22,
+        "git_lines_added": 5138,
+        "git_lines_deleted": 3858,
+        "git_total_churn": 8996,
+        "git_churn_ratio": 0.0001,
+        "git_co_change_count": 45,
+        "config_config_reference_count": 0
+      },
+      "expected": {
+        "xgb-risk@0.2.0": "LOW"
+      }
+    },
+    {
+      "name": "synthetic: young, coupled class named in config",
+      "synthetic": true,
+      "repo_id": "acme/shop",
+      "component_id": "com.shop.payment.LegacyPaymentService",
+      "action": "MODIFY",
+      "features": {
+        "git_recent_commit_count": 2,
+        "git_historical_commit_count": 3,
+        "git_days_since_last_change": 5,
+        "git_unique_contributors": 1,
+        "git_lines_added": 400,
+        "git_lines_deleted": 20,
+        "git_total_churn": 420,
+        "git_churn_ratio": 0.6,
+        "git_co_change_count": 6,
+        "config_config_reference_count": 2
+      },
+      "expected": {
+        "xgb-risk@0.2.0": "HIGH"
+      }
+    },
+    {
+      "name": "synthetic: same class, DELETE",
+      "synthetic": true,
+      "repo_id": "acme/shop",
+      "component_id": "com.shop.payment.LegacyPaymentService",
+      "action": "DELETE",
+      "features": {
+        "git_recent_commit_count": 2,
+        "git_historical_commit_count": 3,
+        "git_days_since_last_change": 5,
+        "git_unique_contributors": 1,
+        "git_lines_added": 400,
+        "git_lines_deleted": 20,
+        "git_total_churn": 420,
+        "git_churn_ratio": 0.6,
+        "git_co_change_count": 6,
+        "config_config_reference_count": 2
+      },
+      "expected": {
+        "xgb-risk@0.2.0": "HIGH"
+      }
+    }
+  ]
+}

@@ -135,6 +135,23 @@ MAX_ECE_FOR_CALIBRATED = 0.05
 CALIBRATION_METHODS = ("sigmoid", "isotonic")
 CALIBRATION_FOLDS = 5
 
+# --- Model experiments after 0.2.0 (scripts/experiment_models.py) ----------------------
+# Validation has been looked at many times, so a small win can be luck from repeated
+# testing. Rule fixed BEFORE the experiments ran (2026-12-09): a candidate replaces the
+# shipped model only if it gains at least this much macro-F1 AND the paired 95 % CI
+# lies entirely above zero.
+EXPERIMENT_MIN_GAIN = 0.01
+HGB_GRID = {"max_depth": [3, 6], "learning_rate": [0.05, 0.1]}
+HGB_MAX_ITER = 300
+ORDINAL_XGB_GRID = {"max_depth": [2, 3, 4], "learning_rate": [0.1], "min_child_weight": [5]}
+
+# --- Error analysis (development data only) ------------------------------------------
+# labels@1.0: HIGH when 4+ other classes changed with it (Member 5's label rule).
+HIGH_SPREAD_THRESHOLD = 4
+# Subgroups smaller than this are reported but flagged: their scores are unstable.
+LOW_SUPPORT_ROWS = 100
+ERROR_EXAMPLES_PER_BUCKET = 3
+
 # --- Explanations -------------------------------------------------------------------
 TOP_FEATURES = 5
 # What `top_features[].contribution` explains (see risk/explain.py):
