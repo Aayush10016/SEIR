@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { usePageTitle } from '@/hooks/usePageTitle'
 
 interface MetaItem {
   label: string
@@ -13,6 +14,7 @@ interface PageHeaderProps {
 }
 
 export function PageHeader({ title, description, meta, actions }: PageHeaderProps) {
+  usePageTitle(title)
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>

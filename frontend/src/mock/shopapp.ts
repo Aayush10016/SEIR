@@ -1,55 +1,33 @@
-import type {
-  Component, ComponentType, Dependency, DependencyKind, Repository, RiskAssessmentSummary, RiskLevel,
-} from '@/types'
+import type { Component, Dependency, Repository } from '@/types'
+import { activityFor, getMockEvidence, getMockRiskAssessment } from './shopappEngine'
+import { edges, seeds } from './shopappData'
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
 
-interface ComponentSeed {
-  id: string
-  name: string
-  type: ComponentType
-  packageName: string
-  riskLevel: RiskLevel
-}
-
-const seeds: ComponentSeed[] = [
-  { id: 'payment-controller', name: 'PaymentController', type: 'CONTROLLER', packageName: 'com.shop.payment.web', riskLevel: 'LOW' },
-  { id: 'payment-service', name: 'PaymentService', type: 'SERVICE', packageName: 'com.shop.payment', riskLevel: 'HIGH' },
-  { id: 'legacy-payment-service', name: 'LegacyPaymentService', type: 'SERVICE', packageName: 'com.shop.payment.legacy', riskLevel: 'MEDIUM' },
-  { id: 'order-service', name: 'OrderService', type: 'SERVICE', packageName: 'com.shop.order', riskLevel: 'HIGH' },
-  { id: 'checkout-service', name: 'CheckoutService', type: 'SERVICE', packageName: 'com.shop.checkout', riskLevel: 'LOW' },
-  { id: 'invoice-service', name: 'InvoiceService', type: 'SERVICE', packageName: 'com.shop.invoice', riskLevel: 'MEDIUM' },
-  { id: 'billing-job', name: 'BillingJob', type: 'JOB', packageName: 'com.shop.billing', riskLevel: 'UNKNOWN' },
-  { id: 'user-controller', name: 'UserController', type: 'CONTROLLER', packageName: 'com.shop.user.web', riskLevel: 'LOW' },
-]
-
-/** [source, target, kind]: source depends on target. This is the single source of truth for all relationship counts. */
-const edges: Array<[string, string, DependencyKind]> = [
-  ['payment-controller', 'payment-service', 'INJECTS'],
-  ['payment-service', 'legacy-payment-service', 'CALLS'],
-  ['payment-service', 'order-service', 'CALLS'],
-  ['payment-service', 'invoice-service', 'CALLS'],
-  ['order-service', 'legacy-payment-service', 'CALLS'],
-  ['invoice-service', 'legacy-payment-service', 'IMPORTS'],
-  ['checkout-service', 'order-service', 'CALLS'],
-  ['checkout-service', 'payment-service', 'CONFIG_REFERENCE'],
-  ['billing-job', 'invoice-service', 'CALLS'],
-  ['billing-job', 'legacy-payment-service', 'CONFIG_REFERENCE'],
-  ['user-controller', 'order-service', 'CALLS'],
-]
-
-export const mockDependencies: Dependency[] = edges.map(([sourceId, targetId, kind]) => ({
-  id: `${sourceId}->${targetId}`,
-  sourceId,
-  targetId,
-  kind,
+export const mockDependencies: Dependency[] = edges.map((e) => ({
+  id: `${e.sourceId}->${e.targetId}`,
+  sourceId: e.sourceId,
+  targetId: e.targetId,
+  kind: e.kind,
+  location: e.location,
 }))
 
 export const mockComponents: Component[] = seeds.map((seed) => ({
-  ...seed,
+  id: seed.id,
+  name: seed.name,
+  type: seed.type,
+  packageName: seed.packageName,
   path: `src/main/java/${seed.packageName.split('.').join('/')}/${seed.name}.java`,
-  dependencyCount: mockDependencies.filter((d) => d.sourceId === seed.id).length,
-  dependentCount: new Set(mockDependencies.filter((d) => d.targetId === seed.id).map((d) => d.sourceId)).size,
+  riskLevel: getMockRiskAssessment(seed.id, 'MODIFY').level,
+  dependencyCount: edges.filter((e) => e.sourceId === seed.id).length,
+  dependentCount: new Set(edges.filter((e) => e.targetId === seed.id).map((e) => e.sourceId)).size,
+  gitActivity: activityFor(seed.commits90d),
+  lastModifiedAt: daysAgo(seed.lastModifiedDaysAgo),
+  runtimeUsage: 'UNAVAILABLE',
+  missingEvidence: getMockEvidence(seed.id)
+    .filter((e) => e.status !== 'AVAILABLE')
+    .map((e) => e.source),
 }))
 
 export const mockRepository: Repository = {
@@ -68,9 +46,3 @@ export const mockRepository: Repository = {
     { source: 'RUNTIME', status: 'UNAVAILABLE', detail: 'No runtime telemetry supplied.' },
   ],
 }
-
-export const mockRecentAssessments: RiskAssessmentSummary[] = [
-  { id: 'ra-legacy-remove', componentId: 'legacy-payment-service', changeType: 'REMOVE', level: 'MEDIUM', confidence: 0.87, assessedAt: minutesAgo(5) },
-  { id: 'ra-payment-refactor', componentId: 'payment-service', changeType: 'REFACTOR', level: 'HIGH', confidence: 0.91, assessedAt: minutesAgo(22) },
-  { id: 'ra-user-modify', componentId: 'user-controller', changeType: 'MODIFY', level: 'LOW', confidence: 0.78, assessedAt: minutesAgo(61) },
-]
