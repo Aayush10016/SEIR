@@ -1,9 +1,9 @@
 import { Navigate, createBrowserRouter } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { AnalysisPage } from '@/pages/AnalysisPage'
+import { ComponentsPage } from '@/pages/ComponentsPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
-import { PlaceholderPage } from '@/pages/PlaceholderPage'
 import { RepositoryPage } from '@/pages/RepositoryPage'
 
 export const router = createBrowserRouter([
@@ -15,26 +15,11 @@ export const router = createBrowserRouter([
       { path: 'dashboard', element: <DashboardPage /> },
       { path: 'repository', element: <RepositoryPage /> },
       { path: 'analysis', element: <AnalysisPage /> },
-      {
-        path: 'components',
-        element: <PlaceholderPage phase={3} title="Components" description="Search and filter the components found in the repository." />,
-      },
-      {
-        path: 'components/:componentId',
-        element: <PlaceholderPage phase={3} title="Component details" description="Evidence, risk and impact for a single component." />,
-      },
-      {
-        path: 'graph',
-        element: <PlaceholderPage phase={4} title="Dependency graph" description="Interactive graph of component dependencies." />,
-      },
-      {
-        path: 'impact',
-        element: <PlaceholderPage phase={5} title="Impact Analysis" description="What could be affected if a component changes." />,
-      },
-      {
-        path: 'risk',
-        element: <PlaceholderPage phase={5} title="Risk Assessment" description="Change risk, evidence and recommendation." />,
-      },
+      { path: 'components', element: <ComponentsPage /> },
+      { path: 'components/:componentId', lazy: async () => ({ Component: (await import('@/pages/ComponentDetailsPage')).ComponentDetailsPage }) },
+      { path: 'graph', lazy: async () => ({ Component: (await import('@/pages/GraphPage')).GraphPage }) },
+      { path: 'impact', lazy: async () => ({ Component: (await import('@/pages/ImpactAnalysisPage')).ImpactAnalysisPage }) },
+      { path: 'risk', lazy: async () => ({ Component: (await import('@/pages/RiskAssessmentPage')).RiskAssessmentPage }) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
