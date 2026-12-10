@@ -84,7 +84,12 @@ If `seir-evidence` is somewhere else, set `SEIR_EVIDENCE_DIR=path/to/seir-eviden
 ```bash
 .venv/Scripts/python -m scripts.check_dataset      # dataset matches the expected v4 counts
 .venv/Scripts/python -m scripts.train              # train, select, calibrate -> models/xgb-risk@0.2.0/
+.venv/Scripts/python -m scripts.build_input_ranges # training ranges for out-of-range warnings
 .venv/Scripts/python -m scripts.ablation           # value of each evidence family (validation)
+.venv/Scripts/python -m scripts.error_analysis     # where and why it fails (validation)
+.venv/Scripts/python -m scripts.experiment_models  # new candidates vs the shipped model (validation)
+.venv/Scripts/python -m scripts.benchmark_latency  # p50/p95 prediction time
+.venv/Scripts/python -m scripts.demo               # repository -> evidence -> risk, plus failure cases
 .venv/Scripts/python -m scripts.final_evaluation   # ONE-TIME final test (refuses to run twice)
 ```
 
@@ -92,19 +97,26 @@ Trained models (`models/`) and reports (`local/`) are outputs and are git-ignore
 
 ## 5. Use the model
 
-```python
-from risk.predictor import RiskPredictor
+The backend calls **one function**; full guide for teammates: [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
-predictor = RiskPredictor.load("models/xgb-risk@0.2.0")
-assessment = predictor.predict_from_evidence(evidence, repo_id, component_id, action="DELETE")
-assessment.model_dump_json()   # validated RiskAssessment
+```python
+from risk.service import RiskService
+
+service = RiskService("models/xgb-risk@0.2.0")          # once at startup (~9 s incl. warm-up)
+response = service.predict_risk({"repo_id": repo_id, "component_id": component_id,
+                                 "action": "DELETE", "evidence": evidence})
+response.status        # success | validation_error | insufficient_evidence | unavailable
+response.assessment    # RiskAssessment (shared contract) when status == success
 ```
 
-`evidence` is the Evidence Service output for **one** class (JSON dicts or `EvidenceItem`s).
-A prediction with its explanation takes about 0.06 s. Loading fails loudly if:
-- the model's feature spec differs from `seir_features`;
-- the class order differs;
-- the library versions differ.
+- Never raises, never returns a default class. A failure is a status with explained `errors`.
+- Any **unknown** input -> `insufficient_evidence`: training had no missing values, so the model
+  would be guessing (found in the demo, see docs/EVALUATION.md).
+- Warnings: uncalibrated scores, values outside the training range, DEPRECATE assessed as MODIFY.
+- About 70 ms per prediction with reasons (p95 85 ms).
+
+`RiskPredictor` (`risk/predictor.py`) is the lower-level loader the service wraps. Loading fails
+loudly if the feature spec, class order or ML library versions differ from training.
 
 ## 6. How it was built
 
@@ -128,6 +140,11 @@ A prediction with its explanation takes about 0.06 s. Loading fails loudly if:
 | **XGBoost `xgb-risk@0.2.0` (selected)** | **0.428** (95 % CI 0.40–0.45) |
 | Logistic Regression / Random Forest | 0.418 / 0.418 (statistically tied with XGBoost) |
 
+Configuration evidence adds nothing measurable on top of Git (+0.004, CI −0.006 to +0.013), and four
+later model designs (ordinal, HistGradientBoosting, ratios, soft vote) did not beat it under a
+pre-declared rule. Full report: [docs/EVALUATION.md](docs/EVALUATION.md); model card:
+[docs/MODEL_CARD.md](docs/MODEL_CARD.md).
+
 It catches about **55 % of HIGH-risk changes**. Treat it as a **"look here first" hint, not a
 gatekeeper**, and show scores as "model score", not "probability".
 
@@ -138,38 +155,52 @@ gatekeeper**, and show scores as "model score", not "probability".
 - **More history means safer, not riskier.** Heavily maintained classes get many small,
   self-contained changes. Many co-change partners mean riskier.
 - **The model does not know what the change is.** A typo fix and a public API change to the
-  same class look identical to it. This is the biggest limit.
+  same class look identical to it. This is the biggest limit. The error analysis shows it directly:
+  missed HIGH changes are big edits to heavily maintained classes (median 60 past commits).
 - **Bug-tracing labels are noisy.** A 30-link review (AI-assisted, not a human review) found
   44 % precision (95 % CI 27–63 %). It affects about 2 % of labels.
 
 ## 9. Open items
 
-- [ ] Code-structure clues (`static_*`) from the software-analysis module. This is the biggest expected improvement
-      and the project's main research question; `scripts.ablation` picks them up automatically.
-- [ ] Run the Git vs Git + config comparison (`scripts.ablation`), including the Syncope and
-      Shiro application projects.
+Done (2026-12-09): v4 ablation · error analysis · model experiments · prediction function with
+statuses and warnings · edge-case and regression tests · model card · integration guide · demo ·
+latency benchmark.
+
+- [ ] Code-structure clues (`static_*`) from the software-analysis module (Member 4). This is the
+      biggest expected improvement and the project's main research question; `scripts.ablation`
+      picks them up automatically. Re-test ordinal XGBoost then.
+- [ ] Human review of the SZZ bug-trace links (Member 5).
+- [ ] Backend wiring of `RiskService.predict_risk` (Member 2) and dashboard display (Member 1),
+      following docs/INTEGRATION.md.
 - [ ] One-time final evaluation, including the sealed `jsoup` project, once the team agrees
       the model is final.
 - [ ] Team decision: should SEIR also accept the *planned change* (draft diff) as input? This is
       the most promising route to a large score increase.
+- [ ] Optional: retrain with deliberately masked inputs so the model can predict when one input is unknown.
 
 ## 10. Layout
 
 ```
 risk/
-  config.py      every path, version and tunable number
-  data.py        dataset loading + leakage guards (locked final and sealed sets)
-  baseline.py    hand-written rule (non-ML reference)
-  models.py      Logistic Regression / Random Forest / XGBoost + fixed tuning budget
-  pipeline.py    develop(): train on train, select on validation
-  calibrate.py   calibration method choice and fitting
-  evaluate.py    macro-F1, Brier, ECE, reliability, commit-level bootstrap
-  explain.py     SHAP reasons (predicted class; risk-up kept as an option)
-  predictor.py   load a packaged model -> RiskAssessment
-  ablation.py    same model on every evidence-family combination
+  config.py          every path, version and tunable number
+  data.py            dataset loading + leakage guards (locked final and sealed sets)
+  baseline.py        hand-written rule (non-ML reference)
+  models.py          Logistic Regression / Random Forest / XGBoost + fixed tuning budget
+  experiments.py     later candidates: ordinal XGB, HistGradientBoosting, ratios, soft vote
+  pipeline.py        develop(): train on train, select on validation
+  calibrate.py       calibration method choice and fitting
+  evaluate.py        macro-F1, Brier, ECE, reliability, commit-level bootstrap
+  error_analysis.py  subgroups + rule-based error buckets
+  explain.py         SHAP reasons (predicted class; risk-up kept as an option)
+  predictor.py       load a packaged model -> RiskAssessment
+  service.py         predict_risk(): validation, statuses, warnings (the backend entry point)
+  ablation.py        same model on every evidence-family combination
   plots.py, reporting.py   figures and tables for local reports
-scripts/         check_dataset, train, ablation, final_evaluation, experiment_more_data
-tests/           leakage guards, contract validity, explanation maths, input safety, speed
+scripts/   check_dataset, train, build_input_ranges, ablation, error_analysis, experiment_models,
+           benchmark_latency, demo, final_evaluation, experiment_more_data
+tests/     leakage guards, contract validity, explanation maths, input safety, service statuses,
+           edge cases, pinned regression cases (fixtures/), analysis tools, speed
+docs/      INTEGRATION.md (for teammates), MODEL_CARD.md, EVALUATION.md
 requirements.txt pinned dependencies
 pyproject.toml   package definition
 ```
